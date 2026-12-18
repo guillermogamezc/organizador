@@ -82,7 +82,6 @@ Los avisos ya vienen configurados:
 - **Exámenes:** 7 días antes y el día antes.
 - **Entregas:** el día antes y 1 hora antes. Cuando la marcas como "Entregada", los avisos se quitan.
 - **Tareas con hora:** un aviso a esa hora. Las tareas sin hora no avisan.
-- **Gimnasio:** sin avisos.
 
 Si también tienes Google añadido al Calendario del iPhone y te llegan avisos repetidos, quita las alertas del Calendario del iPhone en *Ajustes → Notificaciones → Calendario*.
 
@@ -91,7 +90,7 @@ Si también tienes Google añadido al Calendario del iPhone y te llegan avisos r
 **a) Que el iPhone vea los calendarios de la app**
 
 1. *Ajustes del iPhone → Calendario → Cuentas → Añadir cuenta → Google*. Entra y activa **Calendarios**.
-2. En el ordenador, abre <https://calendar.google.com/calendar/syncselect> y marca los tres: **Organizador · Uni**, **Organizador · Tareas** y **Organizador · Gym**. Pulsa **Guardar**.
+2. En el ordenador, abre <https://calendar.google.com/calendar/syncselect> y marca los dos: **Organizador · Uni** y **Organizador · Tareas**. Pulsa **Guardar**.
    Sin este paso, el iPhone solo ve tu calendario principal.
 
    Esos calendarios aparecen después de la primera sincronización de la app.
@@ -113,13 +112,13 @@ El widget se actualiza solo cada 15 minutos aproximadamente (lo decide el iPhone
 
 1. **Ajustes:** fechas del cuatrimestre.
 2. **Uni → +:** crea tus asignaturas con color, profesor, correo, horario y ponderación (partes, % y nota mínima).
-3. **Gimnasio:** elige tus días. El objetivo del mes se calcula solo, pero puedes cambiarlo.
-4. Usa el botón azul **+** para añadir tareas, entregas y exámenes.
-5. En **Tareas**, desliza a la derecha para completar y a la izquierda para borrar.
+3. Usa el botón azul **+** para añadir tareas, entregas y exámenes.
+4. En **Tareas**, desliza a la derecha para completar y a la izquierda para borrar.
 
 ## 8. Copias de seguridad
 
-- Con Google conectado, se guarda una copia en tu Drive (en una carpeta oculta que solo ve esta app), como mucho una vez por hora.
+- Con Google conectado, se guarda una copia en tu Drive (en una carpeta oculta que solo ve esta app) cada vez que cambias algo.
+- Si la app se queda vacía (por quitar el icono o cambiar de móvil), al conectar Google te ofrece recuperar esa copia.
 - *Ajustes → Exportar archivo* guarda una copia en tu iPhone cuando quieras.
 - Si cambias de móvil: instala la app, conecta Google y pulsa *Restaurar de Drive*.
 

@@ -60,11 +60,14 @@ export async function fetchMail() {
     // Limpia "vistos" que ya no están en la lista
     const keep = new Set(items.map((m) => m.id));
     for (const k of Object.keys(s.mail.seen)) if (!keep.has(k)) delete s.mail.seen[k];
+    s.mail.hidden = s.mail.hidden || {};
+    for (const k of Object.keys(s.mail.hidden)) if (!keep.has(k)) delete s.mail.hidden[k];
   }, { dataChanged: false });
 }
 
 export function unseenCount() {
-  return state.mail.items.filter((m) => !state.mail.seen[m.id]).length;
+  const hidden = state.mail.hidden || {};
+  return state.mail.items.filter((m) => !state.mail.seen[m.id] && !hidden[m.id]).length;
 }
 
 export function gmailLink(m) {
@@ -169,4 +172,12 @@ export function subjectForEmail(email) {
   if (!email) return null;
   const e = email.toLowerCase();
   return state.subjects.find((s) => (s.email || '').toLowerCase().trim() === e) || null;
+}
+
+// Quitar un correo de la lista de la app (en Gmail no se toca)
+export function hideMail(id, hide = true) {
+  update((s) => {
+    s.mail.hidden = s.mail.hidden || {};
+    if (hide) { s.mail.hidden[id] = true; s.mail.seen[id] = true; } else delete s.mail.hidden[id];
+  }, { dataChanged: false });
 }

@@ -1,11 +1,10 @@
 // Organizador · widget para Scriptable (iPhone)
 // Lee los calendarios "Organizador · ..." que la app crea en tu Google Calendar.
-// Tamaño pequeño: resumen del día. Tamaño mediano: siguiente clase + lo próximo + gimnasio.
+// Tamaño pequeño: resumen del día. Tamaño mediano: siguiente clase + próxima entrega o examen.
 
 const CAL = {
   uni: 'Organizador · Uni',
   tasks: 'Organizador · Tareas',
-  gym: 'Organizador · Gym',
 };
 
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -29,27 +28,20 @@ const allCals = await Calendar.forEvents();
 const byName = (n) => allCals.find((c) => c.title === n);
 const uni = byName(CAL.uni);
 const tasksCal = byName(CAL.tasks);
-const gymCal = byName(CAL.gym) || byName('Organizador · Gimnasio');
 const isIn = (ev, cal) => cal && ev.calendar.identifier === cal.identifier;
 
 const todayEvents = await CalendarEvent.between(startToday, endToday, allCals);
 
 const clases = todayEvents.filter((e) => isIn(e, uni) && e.title.startsWith('Clase ·'));
 const tareas = todayEvents.filter((e) => isIn(e, tasksCal));
-const isGymDone = (t) => /^✓ (Gym|Gimnasio)/.test(t);
-const gymPlan = todayEvents.some((e) => isIn(e, gymCal) && (e.title === 'Gym' || e.title === 'Gimnasio'));
-const gymDone = todayEvents.some((e) => isIn(e, gymCal) && isGymDone(e.title));
-
-// Progreso del gimnasio en el mes
-async function gymMonth() {
-  if (!gymCal) return null;
-  const m0 = new Date(now.getFullYear(), now.getMonth(), 1);
-  const m1 = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const evs = await CalendarEvent.between(m0, m1, [gymCal]);
-  const done = evs.filter((e) => isGymDone(e.title)).length;
-  const goalEv = evs.find((e) => /Objetivo (gym|gimnasio)/i.test(e.title));
-  const goal = goalEv ? Number((goalEv.title.match(/(\d+)\s*$/) || [])[1]) || 0 : 0;
-  return { done, goal };
+// Próxima entrega o examen (30 días)
+async function nextUniItem() {
+  if (!uni) return null;
+  const in30 = new Date(startToday); in30.setDate(in30.getDate() + 30);
+  const evs = await CalendarEvent.between(startToday, in30, [uni]);
+  return evs
+    .filter((e) => (e.title.startsWith('Examen ·') || e.title.startsWith('Entrega ·')) && e.endDate >= now)
+    .sort((a, b) => a.startDate - b.startDate)[0] || null;
 }
 
 function hm(d) {
@@ -86,7 +78,7 @@ w.backgroundColor = C.bg;
 w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 const family = config.widgetFamily || 'medium';
 
-if (!uni && !tasksCal && !gymCal) {
+if (!uni && !tasksCal) {
   const t = w.addText('No encuentro los calendarios "Organizador". Revisa la guía (paso del widget).');
   t.font = Font.systemFont(12);
   t.textColor = C.muted;
@@ -103,8 +95,9 @@ if (!uni && !tasksCal && !gymCal) {
   w.addSpacer(3);
   addLine(w, 'checkmark.circle', plural(tareas.length, 'tarea', 'tareas'));
   w.addSpacer(3);
-  if (gymPlan || gymDone) addLine(w, 'dumbbell', gymDone ? 'gym ✓' : 'gym', gymDone ? C.ok : C.text);
-  else addLine(w, 'moon.zzz', 'descanso', C.muted);
+  const nx = await nextUniItem();
+  if (nx) addLine(w, nx.title.startsWith('Examen') ? 'pencil' : 'doc.text', `${nx.title.split(' · ')[0]} ${relDay(nx.startDate)}`, C.accent);
+  else addLine(w, 'sun.max', 'nada próximo', C.muted);
 } else {
   // ----- Mediano: dos columnas -----
   const row = w.addStack();
@@ -118,7 +111,7 @@ if (!uni && !tasksCal && !gymCal) {
   lt.textColor = C.muted;
   left.addSpacer(4);
   const nextEv = todayEvents
-    .filter((e) => !e.isAllDay && e.endDate > now && !isIn(e, tasksCal) && !isIn(e, gymCal) && !e.title.startsWith('Entrega'))
+    .filter((e) => !e.isAllDay && e.endDate > now && !isIn(e, tasksCal) && !e.title.startsWith('Entrega') && !/^(✓ )?(Gym|Gimnasio)\b|Objetivo (gym|gimnasio)/i.test(e.title))
     .sort((a, b) => a.startDate - b.startDate)[0];
   if (nextEv) {
     const time = left.addText(nextEv.startDate <= now ? `Hasta ${hm(nextEv.endDate)}` : hm(nextEv.startDate));
@@ -154,21 +147,14 @@ if (!uni && !tasksCal && !gymCal) {
   sep.backgroundColor = C.line;
   row.addSpacer(10);
 
-  // Derecha: "Lo próximo" + gimnasio
+  // Derecha: "Lo próximo"
   const right = row.addStack();
   right.layoutVertically();
   const rt = right.addText('LO PRÓXIMO');
   rt.font = Font.semiboldSystemFont(11);
   rt.textColor = C.muted;
   right.addSpacer(4);
-  let nextItem = null;
-  if (uni) {
-    const in30 = new Date(startToday); in30.setDate(in30.getDate() + 30);
-    const evs = await CalendarEvent.between(startToday, in30, [uni]);
-    nextItem = evs
-      .filter((e) => (e.title.startsWith('Examen ·') || (e.title.startsWith('Entrega ·'))) && e.endDate >= now)
-      .sort((a, b) => a.startDate - b.startDate)[0];
-  }
+  const nextItem = await nextUniItem();
   if (nextItem) {
     const it = right.addText(nextItem.title);
     it.font = Font.semiboldSystemFont(14);
@@ -183,10 +169,6 @@ if (!uni && !tasksCal && !gymCal) {
     t.textColor = C.muted;
   }
   right.addSpacer();
-  const g = await gymMonth();
-  if (g && g.goal) {
-    addLine(right, 'dumbbell', `${g.done}/${g.goal} este mes`, g.done >= g.goal ? C.ok : C.muted, 12);
-  }
 }
 
 if (config.runsInWidget) {

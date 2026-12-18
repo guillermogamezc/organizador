@@ -3,23 +3,21 @@
 import { loadState, subscribe, state, update } from './store.js';
 import { acts, closeAllSheets, toast } from './ui.js';
 import './forms.js';
-import { view, renderHoy, renderUni, renderTareas, renderGym, renderCorreo, renderAjustes, bindCommon } from './views.js';
+import { view, renderHoy, renderUni, renderTareas, renderCorreo, renderAjustes, bindCommon } from './views.js';
 import { handleRedirect, loadUserEmail } from './google.js';
 import { syncStatus, onSyncStatus, runSync, dataChanged, autoSyncOnOpen } from './sync.js';
-import { freezePastGoals } from './gym.js';
 import { unseenCount } from './gmail.js';
 import { todayISO } from './dates.js';
 
-window.APP_VERSION = '1.1.0';
+window.APP_VERSION = '1.2.0';
 
 const TABS = [
   ['hoy', 'Hoy', 'sun'],
   ['uni', 'Uni', 'book'],
   ['tareas', 'Tareas', 'check'],
-  ['gym', 'Gimnasio', 'gym'],
   ['correo', 'Correo', 'mail'],
 ];
-const RENDER = { hoy: renderHoy, uni: renderUni, tareas: renderTareas, gym: renderGym, correo: renderCorreo, ajustes: renderAjustes };
+const RENDER = { hoy: renderHoy, uni: renderUni, tareas: renderTareas, correo: renderCorreo, ajustes: renderAjustes };
 
 const main = document.getElementById('view');
 const tabbar = document.getElementById('tabbar');
@@ -75,8 +73,6 @@ main.addEventListener('touchend', (e) => {
 async function boot() {
   await loadState();
 
-  // Guarda el objetivo del gimnasio del mes pasado (historial estable)
-  if (freezePastGoals(state)) update(() => {}, { dataChanged: false });
 
   subscribe((info) => {
     render();

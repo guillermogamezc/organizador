@@ -4,7 +4,9 @@ import { state, update } from './store.js';
 import { hasValidToken, isConfigured, isConnected, AuthError, signIn } from './google.js';
 import { syncCalendar, fetchOtherEvents } from './gcal.js';
 import { fetchMail, LabelMissingError } from './gmail.js';
-import { backupToDrive } from './drive.js';
+import { backupToDrive, backupPayload, readDriveBackup } from './drive.js';
+import { replaceState } from './store.js';
+import { confirmBox, toast } from './ui.js';
 
 export const syncStatus = {
   running: false,
@@ -45,6 +47,10 @@ export async function runSync({ mail = true } = {}) {
   emit();
   try {
     setPending(false);
+    // App vacía (instalada de nuevo): antes de nada, ofrecer recuperar la copia de Drive
+    if (isEmptyLocal()) {
+      await offerRestore();
+    }
     await syncCalendar();
     await fetchOtherEvents();
     if (mail) {
@@ -56,8 +62,13 @@ export async function runSync({ mail = true } = {}) {
         else throw e;
       }
     }
-    if (Date.now() - (state.lastBackup || 0) > 60 * 60 * 1000) {
-      await backupToDrive().catch((e) => console.warn('Copia en Drive', e));
+    // Copia en Drive después de cada cambio (si no ha cambiado nada, no se sube)
+    const snap = backupHash();
+    if (snap !== localStorage.getItem('org_backup_hash') || Date.now() - (state.lastBackup || 0) > 24 * 3600 * 1000) {
+      try {
+        await backupToDrive();
+        localStorage.setItem('org_backup_hash', snap);
+      } catch (e) { console.warn('Copia en Drive', e); }
     }
     update((s) => { s.lastSync = Date.now(); }, { dataChanged: false });
   } catch (e) {
@@ -85,4 +96,50 @@ export function autoSyncOnOpen() {
 
 export function reconnect(returnTab) {
   signIn({ silent: false, returnTab });
+}
+
+function backupHash() {
+  const p = backupPayload();
+  delete p.savedAt; delete p.lastBackup; delete p.lastSync; delete p.sync;
+  const str = JSON.stringify(p);
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return String(h >>> 0);
+}
+
+export function isEmptyLocal() {
+  return !state.subjects.length && !state.tasks.length && !state.exams.length && !state.deliveries.length &&
+    !state.archived.length;
+}
+
+function hasData(d) {
+  return !!(d && ((d.subjects || []).length || (d.tasks || []).length || (d.exams || []).length ||
+    (d.deliveries || []).length || (d.archived || []).length));
+}
+
+// Devuelve 'restored' o 'skip' (no hay copia o dijiste que no)
+async function offerRestore() {
+  const b = await readDriveBackup();
+  if (!b || !hasData(b.data)) return 'skip';
+  const d = b.data;
+  const when = new Date(b.modifiedTime).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
+  const what = [
+    `${(d.subjects || []).length} asignaturas`,
+    `${(d.tasks || []).filter((t) => !t.done).length} tareas`,
+    `${(d.exams || []).length + (d.deliveries || []).length} exámenes y entregas`,
+  ].join(', ');
+  if (localStorage.getItem('org_restore_declined') === b.modifiedTime) return 'skip';
+  syncStatus.running = false; emit();
+  const yes = await confirmBox(`He encontrado una copia en tu Google Drive del ${when} (${what}). ¿La recupero?`, { ok: 'Recuperar' });
+  syncStatus.running = true; emit();
+  if (!yes) {
+    // No se vuelve a preguntar por esta misma copia. Lo que haya en Calendar no se borra.
+    localStorage.setItem('org_restore_declined', b.modifiedTime);
+    return 'skip';
+  }
+  d.settings = { ...(d.settings || {}), googleClientId: state.settings.googleClientId, googleEmail: state.settings.googleEmail };
+  replaceState(d);
+  localStorage.setItem('org_backup_hash', backupHash());
+  toast('Datos recuperados de Drive');
+  return 'restored';
 }

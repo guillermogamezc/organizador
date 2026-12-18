@@ -2,6 +2,7 @@
 
 import { state, update, uid, subjectById, PALETTE, GCOLORS, colorIdOf } from './store.js';
 import { leavesOf } from './grades.js';
+import { hideMail } from './gmail.js';
 import { acts, esc, openSheet, closeSheet, toast, confirmBox, formData, parseGrade, topSheet, icon, timeField } from './ui.js';
 import { DIAS, DIAS_CORTOS, todayISO, formatShort } from './dates.js';
 
@@ -244,6 +245,7 @@ export function examForm(id, prefill = {}) {
     <label class="field"><span>Qué entra (opcional)</span><textarea name="description" rows="2">${esc(e.description || '')}</textarea></label>
     <label class="field"><span>Nota</span><input name="grade" inputmode="decimal" placeholder="Cuando la sepas" value="${esc(e.grade ?? '')}"></label>
     ${prefill.link || e.link ? `<input type="hidden" name="link" value="${esc(prefill.link || e.link)}">` : ''}
+    ${prefill.mailId ? `<input type="hidden" name="__mail" value="${esc(prefill.mailId)}">` : ''}
     ${id ? `<button type="button" class="btn danger block" data-act="item-delete" data-kind="exams" data-id="${id}">Borrar examen</button>` : ''}
   </form>`);
 }
@@ -299,6 +301,7 @@ export function deliveryForm(id, prefill = {}) {
       <label class="field"><span>Grupo (opcional)</span><input name="group" placeholder="Con quién" value="${esc(d.group || '')}"></label>
     </div>
     ${d.link ? `<input type="hidden" name="link" value="${esc(d.link)}"><a class="btn small" href="${esc(d.link)}" target="_blank" rel="noopener">${icon('mail')} Abrir correo</a>` : ''}
+    ${prefill.mailId ? `<input type="hidden" name="__mail" value="${esc(prefill.mailId)}">` : ''}
     ${id ? `<button type="button" class="btn danger block" data-act="item-delete" data-kind="deliveries" data-id="${id}">Borrar entrega</button>` : ''}
   </form>`);
 }
@@ -376,6 +379,7 @@ export function taskForm(id, prefill = {}) {
     </fieldset>
     <label class="field"><span>Notas</span><textarea name="notes" rows="2">${esc(t.notes || '')}</textarea></label>
     ${t.link ? `<input type="hidden" name="link" value="${esc(t.link)}"><a class="btn small" href="${esc(t.link)}" target="_blank" rel="noopener">${icon('mail')} Abrir correo</a>` : ''}
+    ${prefill.mailId ? `<input type="hidden" name="__mail" value="${esc(prefill.mailId)}">` : ''}
     ${id ? `<button type="button" class="btn danger block" data-act="item-delete" data-kind="tasks" data-id="${id}">Borrar tarea</button>` : ''}
   </form>`);
 }
@@ -431,7 +435,10 @@ document.addEventListener('submit', (e) => {
   if (!form) return;
   e.preventDefault();
   if (form.querySelector('.hm.bad')) { toast('Revisa la hora: horas 0-23 y minutos 0-59.'); return; }
+  const mailId = form.querySelector('[name="__mail"]')?.value;
   ({ subject: saveSubject, exam: saveExam, delivery: saveDelivery, task: saveTask })[form.dataset.form]?.(form);
+  // Si se creó a partir de un correo y se guardó bien, el correo se quita de la lista
+  if (mailId && !form.closest('.sheet-wrap.open')) hideMail(mailId, true);
 });
 
 export { topSheet };

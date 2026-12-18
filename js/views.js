@@ -8,9 +8,8 @@ import {
 } from './dates.js';
 import { computeGrades, gradeSummaryText, fmt } from './grades.js';
 import { groupTasks, toggleTask, deleteTask, toggleSubtask } from './tasks.js';
-import { isPlanned, gymGoal, autoGoal, attendedCount, historyMonths } from './gym.js';
 import { otherEventsOn, CAL_NAMES } from './gcal.js';
-import { unseenCount, fetchBody, detectDates, gmailLink, subjectForEmail } from './gmail.js';
+import { unseenCount, fetchBody, detectDates, gmailLink, subjectForEmail, hideMail } from './gmail.js';
 import { statusButtons, examForm, deliveryForm, taskForm } from './forms.js';
 import { syncStatus, runSync, reconnect } from './sync.js';
 import { isConfigured, isConnected, hasValidToken, signIn, disconnect, redirectUri } from './google.js';
@@ -24,7 +23,7 @@ export const view = {
   subject: null,
   taskFilter: '',
   showDone: false,
-  gymMonth: monthKey(todayISO()),
+  showHiddenMail: false,
 };
 
 const subjColor = (id) => subjectById(id)?.color || 'var(--muted)';
@@ -46,7 +45,7 @@ function taskRow(t, { showDate = true } = {}) {
   if (subs.length) meta.push(`${subsDone}/${subs.length} pasos`);
   if (t.repeat && t.repeat.type !== 'none') meta.push(icon('repeat', 'tiny'));
   const late = t.date && t.date < todayISO() && !t.done;
-  return `<div class="swipe" data-id="${t.id}">
+  return `<div class="swipe task-sw" data-id="${t.id}">
     <div class="swipe-bg"><span>${icon('check')} Hecha</span><span>Borrar ${icon('trash')}</span></div>
     <div class="swipe-inner row task prio-${t.priority || 2} ${t.done ? 'done' : ''}">
       <button type="button" class="check ${t.done ? 'on' : ''}" data-act="task-toggle" data-id="${t.id}" aria-label="Marcar hecha">${icon('check')}</button>
@@ -79,7 +78,13 @@ export function bindCommon(root) {
   enableSwipe(root, {
     right: (id) => toggleTask(id),
     left: (id) => deleteTask(id),
-  });
+  }, '.swipe.task-sw');
+  enableSwipe(root, { left: (id) => hideMailWithUndo(id) }, '.swipe.mail-sw');
+}
+
+function hideMailWithUndo(id) {
+  hideMail(id, true);
+  toast('Correo quitado de la lista', { undo: () => hideMail(id, false) });
 }
 
 acts['task-toggle'] = (el) => toggleTask(el.dataset.id);
@@ -132,18 +137,12 @@ export function renderHoy() {
   const upcoming = [...exams.map((x) => ({ x, k: 'exam' })), ...delivs.map((x) => ({ x, k: 'deliv' }))]
     .sort((a, b) => (a.x.date + (a.x.time || '23:59')).localeCompare(b.x.date + (b.x.time || '23:59')));
 
-  const planned = isPlanned(state, day) && !state.gym.off[day];
-  const attended = state.gym.attended[day] !== undefined;
-  const mk = monthKey(day);
-  const goal = gymGoal(state, mk);
-  const done = attendedCount(state, mk);
 
   // Resumen
   const nClasses = agenda.filter((a) => a.kind === 'class').length;
   const parts = [];
   if (nClasses) parts.push(`${nClasses} ${nClasses === 1 ? 'clase' : 'clases'}`);
   if (dayTasks.length) parts.push(`${dayTasks.length} ${dayTasks.length === 1 ? 'tarea' : 'tareas'}`);
-  if (planned) parts.push(attended ? 'gimnasio ✓' : 'gimnasio');
   const summary = parts.join(' · ') || 'Día libre';
 
   // Siguiente/en curso
@@ -162,7 +161,7 @@ export function renderHoy() {
       <button type="button" class="icon-btn" data-act="tab" data-tab="ajustes" aria-label="Ajustes">${icon('gear')}</button>
     </div>
     <div class="summary">${esc(summary)}</div>
-    ${syncBanner()}
+    ${syncBanner({ hoy: true })}
   </header><div class="swipe-day">`;
 
   if (agenda.length) {
@@ -183,43 +182,22 @@ export function renderHoy() {
     html += block('Entregas y exámenes', upcoming.map(({ x, k }) => itemRow(x, k, day)).join(''));
   }
 
-  if (planned || attended) {
-    html += block('Gimnasio', `<div class="gym-today">
-      <button type="button" class="big-btn ${attended ? 'on' : ''}" data-act="gym-toggle" data-date="${day}">
-        ${icon('check')} ${attended ? 'He ido' : 'Marcar "He ido"'}</button>
-      ${attended ? tagChips(day) : ''}
-      ${progress(done, goal)}
-    </div>`);
-  } else if (goal > 0 && isToday) {
-    html += `<div class="line-info" data-act="tab" data-tab="gym">${icon('gym')} Gimnasio: ${done} de ${goal} este mes</div>`;
-  }
-
   const unseen = unseenCount();
   if (unseen && isToday) {
     html += `<div class="line-info mail" data-act="tab" data-tab="correo">${icon('mail')} ${unseen} ${unseen === 1 ? 'correo nuevo' : 'correos nuevos'} de la uni ${icon('right', 'tiny')}</div>`;
   }
 
-  if (!agenda.length && !dayTasks.length && !upcoming.length && !planned && !attended) {
+  if (!agenda.length && !dayTasks.length && !upcoming.length) {
     html += `<div class="empty">${icon('sun')}<p>Nada para ${isToday ? 'hoy' : 'este día'}.</p></div>`;
   }
   html += '</div>';
   return html;
 }
 
-function progress(done, goal) {
-  const pct = goal ? Math.min(100, Math.round((done / goal) * 100)) : 0;
-  return `<div class="progress"><div class="progress-label"><span>Este mes</span><b>${done} de ${goal}</b></div>
-    <div class="progress-bar"><i style="width:${pct}%"></i></div></div>`;
-}
-
-function tagChips(date) {
-  const cur = state.gym.attended[date] || '';
-  return `<div class="chips">${state.gym.tags.map((t) =>
-    `<button type="button" class="chip ${cur === t ? 'on' : ''}" data-act="gym-tag" data-date="${date}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
-}
-
-function syncBanner() {
-  if (!isConnected()) return '';
+function syncBanner({ hoy = false } = {}) {
+  if (!isConnected()) {
+    return hoy ? `<button type="button" class="sync-line warn" data-act="connect-google">${icon('alert')} No conectado a Google: tus cambios no llegan al calendario. Toca para conectar</button>` : '';
+  }
   if (syncStatus.running) return `<div class="sync-line">${icon('sync', 'spin')} Sincronizando…</div>`;
   if (syncStatus.needsAuth) return `<button type="button" class="sync-line warn" data-act="reconnect">${icon('sync')} Toca para sincronizar con Google</button>`;
   if (syncStatus.error) return `<button type="button" class="sync-line warn" data-act="sync-now">${icon('alert')} Error al sincronizar. Reintentar</button>`;
@@ -230,19 +208,16 @@ acts['day-prev'] = () => { view.day = addDays(view.day, -1); window.rerender(); 
 acts['day-next'] = () => { view.day = addDays(view.day, 1); window.rerender(); };
 acts['day-today'] = () => { view.day = todayISO(); window.rerender(); };
 acts['reconnect'] = () => reconnect(view.tab);
+acts['connect-google'] = () => {
+  if (!isConfigured()) {
+    view.tab = 'ajustes';
+    window.rerender();
+    toast('Pega primero el Client ID y luego pulsa "Conectar con Google".');
+    return;
+  }
+  try { signIn({ returnTab: 'hoy' }); } catch (e) { toast(e.message); }
+};
 acts['sync-now'] = () => { if (hasValidToken()) runSync(); else reconnect(view.tab); };
-
-acts['gym-toggle'] = (el) => {
-  const date = el.dataset.date;
-  update((s) => {
-    if (s.gym.attended[date] !== undefined) delete s.gym.attended[date];
-    else s.gym.attended[date] = '';
-  });
-};
-acts['gym-tag'] = (el) => {
-  const { date, tag } = el.dataset;
-  update((s) => { s.gym.attended[date] = s.gym.attended[date] === tag ? '' : tag; });
-};
 
 // ====================== UNI ======================
 
@@ -461,111 +436,6 @@ acts['clear-done'] = async () => {
   update((s) => { s.tasks = s.tasks.filter((t) => !t.done); });
 };
 
-// ====================== GIMNASIO ======================
-
-export function renderGym() {
-  const mk = view.gymMonth;
-  const today = todayISO();
-  const goal = gymGoal(state, mk);
-  const done = attendedCount(state, mk);
-  const manual = typeof state.gym.goals[mk] === 'number';
-  const days = monthDays(mk);
-  const lead = weekday(days[0]) - 1;
-
-  let html = `<header class="top"><div class="top-row"><h1 class="h-left">Gimnasio</h1></div></header>`;
-
-  // Hoy
-  const plannedToday = isPlanned(state, today) && !state.gym.off[today];
-  const attToday = state.gym.attended[today] !== undefined;
-  html += block(plannedToday ? 'Hoy toca' : 'Hoy', `<div class="gym-today">
-    <button type="button" class="big-btn ${attToday ? 'on' : ''}" data-act="gym-toggle" data-date="${today}">${icon('check')} ${attToday ? 'He ido' : plannedToday ? 'Marcar "He ido"' : 'He ido (día extra)'}</button>
-    ${attToday ? tagChips(today) : ''}</div>`);
-
-  // Mes
-  html += `<section class="block">
-    <div class="month-nav">
-      <button type="button" class="icon-btn" data-act="gym-month" data-d="-1" aria-label="Mes anterior">${icon('left')}</button>
-      <h3>${esc(monthName(mk))}</h3>
-      <button type="button" class="icon-btn" data-act="gym-month" data-d="1" aria-label="Mes siguiente">${icon('right')}</button>
-    </div>
-    ${progress(done, goal)}
-    <button type="button" class="link small" data-act="gym-goal" data-m="${mk}">Objetivo: ${goal} días ${manual ? '(manual)' : '(automático)'} · cambiar</button>
-    <div class="cal">
-      ${DIAS_CORTOS.map((d) => `<b>${d}</b>`).join('')}
-      ${'<span></span>'.repeat(lead)}
-      ${days.map((d) => {
-        const att = state.gym.attended[d] !== undefined;
-        const off = !!state.gym.off[d];
-        const pl = isPlanned(state, d);
-        const cls = att ? 'att' : off ? 'off' : pl ? (d < today ? 'miss' : 'plan') : '';
-        return `<button type="button" class="cd ${cls} ${d === today ? 'today' : ''}" data-act="gym-day" data-date="${d}">${Number(d.slice(8))}</button>`;
-      }).join('')}
-    </div>
-    <div class="legend"><span class="lg att"></span>Ido <span class="lg miss"></span>No ido <span class="lg plan"></span>Toca <span class="lg off"></span>Fuera</div>
-  </section>`;
-
-  // Plan
-  html += block('Mis días', `<div class="chips days">${DIAS_CORTOS.map((d, i) =>
-    `<button type="button" class="chip ${state.gym.days.includes(i + 1) ? 'on' : ''}" data-act="gym-day-plan" data-d="${i + 1}">${d}</button>`).join('')}</div>
-    <div class="field inline"><span>Hora habitual (opcional · entrenos de 2 h)</span>${timeField('data-change="gym-time"', state.gym.time)}</div>`);
-
-  // Historial
-  const hist = historyMonths(state);
-  if (hist.length) {
-    html += block('Historial', hist.map((k) => {
-      const gg = gymGoal(state, k);
-      const dd = attendedCount(state, k);
-      return `<div class="row compact hist"><span>${esc(monthName(k))}</span><b class="${dd >= gg && gg ? 'ok' : ''}">${dd}/${gg}${dd >= gg && gg ? ' ✓' : ''}</b></div>`;
-    }).join(''));
-  }
-  return html;
-}
-
-acts['gym-month'] = (el) => { view.gymMonth = addMonths(view.gymMonth, Number(el.dataset.d)); window.rerender(); };
-acts['gym-day-plan'] = (el) => {
-  const d = Number(el.dataset.d);
-  update((s) => {
-    s.gym.days = s.gym.days.includes(d) ? s.gym.days.filter((x) => x !== d) : [...s.gym.days, d].sort();
-    s.gym.planSince = todayISO();
-  });
-};
-acts['gym-goal'] = (el) => {
-  const mk = el.dataset.m;
-  const auto = autoGoal(state, mk);
-  const cur = state.gym.goals[mk];
-  const sheet = openSheet(`<form>
-    <div class="sheet-head"><button type="button" class="link" data-act="close-sheet">Cancelar</button>
-    <h2>Objetivo de ${esc(monthName(mk))}</h2><button type="submit" class="link strong">Guardar</button></div>
-    <p class="hint">Automático: ${auto} días (tus días de gimnasio del mes, sin contar los marcados como "fuera").</p>
-    <label class="field"><span>Objetivo manual</span><input name="goal" type="number" inputmode="numeric" min="0" max="31" value="${typeof cur === 'number' ? cur : ''}" placeholder="Vacío = automático"></label>
-  </form>`);
-  sheet.querySelector('form').onsubmit = (e) => {
-    e.preventDefault();
-    const v = e.target.goal.value.trim();
-    update((s) => { if (v === '') delete s.gym.goals[mk]; else s.gym.goals[mk] = Math.max(0, Math.min(31, Number(v))); });
-    closeSheet();
-  };
-};
-acts['gym-day'] = (el) => {
-  const date = el.dataset.date;
-  const att = state.gym.attended[date] !== undefined;
-  const off = !!state.gym.off[date];
-  const sheet = openSheet(`<div class="gym-day-sheet">
-    <h2>${esc(formatLong(date))}</h2>
-    <button type="button" class="big-btn ${att ? 'on' : ''}" data-act="gym-toggle" data-date="${date}">${icon('check')} ${att ? 'He ido' : 'Marcar "He ido"'}</button>
-    ${att ? tagChips(date) : ''}
-    <label class="toggle"><input type="checkbox" ${off ? 'checked' : ''} data-off="${date}"><span>Fuera (vacaciones, enfermo…): no cuenta para el objetivo</span></label>
-    <button type="button" class="btn block" data-act="close-sheet">Hecho</button>
-  </div>`);
-  sheet.querySelector('[data-off]').onchange = (e) => {
-    update((s) => { if (e.target.checked) s.gym.off[date] = true; else delete s.gym.off[date]; });
-  };
-  // Refresca la hoja al marcar
-  sheet.addEventListener('click', (e) => {
-    if (e.target.closest('[data-act="gym-toggle"],[data-act="gym-tag"]')) setTimeout(() => { closeSheet(); acts['gym-day'](el); }, 0);
-  });
-};
-
 // ====================== CORREO ======================
 
 export function renderCorreo() {
@@ -576,20 +446,36 @@ export function renderCorreo() {
       <button type="button" class="btn primary" data-act="tab" data-tab="ajustes">Ir a Ajustes</button></div>`;
   }
   if (syncStatus.mailError) html += `<p class="hint warn pad">${esc(syncStatus.mailError)} Créala en Gmail con un filtro (mira la guía) o cambia el nombre en Ajustes.</p>`;
-  const items = state.mail.items;
-  if (!items.length) return html + `<div class="empty">${icon('mail')}<p>No hay correos con la etiqueta "${esc(state.settings.gmailLabel)}".</p></div>`;
-  html += `<section class="block">${items.map((m) => {
+  const hidden = state.mail.hidden || {};
+  const items = state.mail.items.filter((m) => !hidden[m.id]);
+  const hiddenItems = state.mail.items.filter((m) => hidden[m.id]);
+  const mailRow = (m, isHidden = false) => {
     const subj = subjectForEmail(m.fromEmail);
     const d = new Date(m.date);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    return `<div class="row mail ${state.mail.seen[m.id] ? '' : 'unseen'}" data-act="open-mail" data-id="${m.id}" ${subj ? `style="--c:${subj.color}"` : ''}>
+    const inner = `<div class="row mail ${state.mail.seen[m.id] ? '' : 'unseen'} ${isHidden ? '' : 'swipe-inner'}" ${subj ? `style="--c:${subj.color}"` : ''}>
       <span class="bar"></span>
-      <div class="row-main">
+      <div class="row-main" data-act="open-mail" data-id="${m.id}">
         <div class="row-top"><b>${esc(m.fromName)}</b><small>${esc(formatRelativeDay(iso))}</small></div>
         <div class="row-title">${esc(m.subject)}</div>
         <div class="row-meta clamp">${esc(m.snippet)}</div>
-      </div></div>`;
-  }).join('')}</section>`;
+      </div>
+      ${isHidden ? `<button type="button" class="btn small" data-act="mail-unhide" data-id="${m.id}">Mostrar</button>` : ''}
+    </div>`;
+    if (isHidden) return inner;
+    return `<div class="swipe mail-sw" data-id="${m.id}"><div class="swipe-bg"><span></span><span>Quitar ${icon('x')}</span></div>${inner}</div>`;
+  };
+  if (!items.length && !hiddenItems.length) return html + `<div class="empty">${icon('mail')}<p>No hay correos con la etiqueta "${esc(state.settings.gmailLabel)}".</p></div>`;
+  if (items.length) {
+    html += `<section class="block">${items.map((m) => mailRow(m)).join('')}</section>`;
+    html += `<p class="hint center">Desliza un correo a la izquierda para quitarlo de la lista (en Gmail no se borra).</p>`;
+  } else {
+    html += `<div class="empty">${icon('check')}<p>Ningún correo pendiente.</p></div>`;
+  }
+  if (hiddenItems.length) {
+    html += `<button type="button" class="link center" data-act="toggle-hidden-mail">${view.showHiddenMail ? 'Ocultar' : 'Ver'} quitados (${hiddenItems.length})</button>`;
+    if (view.showHiddenMail) html += `<section class="block">${hiddenItems.map((m) => mailRow(m, true)).join('')}</section>`;
+  }
   if (state.mail.fetchedAt) html += `<p class="hint center">Actualizado ${new Date(state.mail.fetchedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</p>`;
   return html;
 }
@@ -608,7 +494,8 @@ acts['open-mail'] = async (el) => {
       <button type="button" class="btn small" data-act="mail-to" data-kind="delivery" data-id="${m.id}">${icon('doc')} Entrega</button>
       <button type="button" class="btn small" data-act="mail-to" data-kind="exam" data-id="${m.id}">${icon('exam')} Examen</button>
     </div>
-    <a class="btn small" href="${esc(gmailLink(m))}" target="_blank" rel="noopener">${icon('mail')} Abrir en Gmail</a>
+    <div class="row-btns"><a class="btn small" href="${esc(gmailLink(m))}" target="_blank" rel="noopener">${icon('mail')} Abrir en Gmail</a>
+    ${(state.mail.hidden || {})[m.id] ? '' : `<button type="button" class="btn small" data-act="mail-hide-sheet" data-id="${m.id}">${icon('x')} Quitar de la lista</button>`}</div>
     <div class="mail-body"><p class="hint">Cargando…</p></div>
   </div>`, { wide: true });
   try {
@@ -619,6 +506,10 @@ acts['open-mail'] = async (el) => {
     sheet.querySelector('.mail-body').innerHTML = `<p class="hint">${esc(m.snippet)}</p><p class="hint warn">No se pudo cargar el correo completo (${esc(e.message)}).</p>`;
   }
 };
+
+acts['mail-hide-sheet'] = (el) => { closeSheet(); hideMailWithUndo(el.dataset.id); };
+acts['toggle-hidden-mail'] = () => { view.showHiddenMail = !view.showHiddenMail; window.rerender(); };
+acts['mail-unhide'] = (el) => hideMail(el.dataset.id, false);
 
 acts['mail-to'] = (el) => {
   const m = state.mail.items.find((x) => x.id === el.dataset.id);
@@ -632,6 +523,7 @@ acts['mail-to'] = (el) => {
     date: first.date || '',
     time: first.time || '',
     link: gmailLink(m),
+    mailId: m.id,
     dates,
   };
   closeSheet();
@@ -684,12 +576,8 @@ export function renderAjustes() {
       `<p class="hint">La app crea y usa: ${Object.values(CAL_NAMES).map(esc).join(', ')}.</p>`);
   }
 
-  html += block('Etiquetas del gimnasio', `<div class="chips">${state.gym.tags.map((t, i) =>
-    `<span class="chip on">${esc(t)} <button type="button" class="x" data-act="tag-del" data-i="${i}" aria-label="Quitar">×</button></span>`).join('')}</div>
-    <form class="inline-add" data-inline="tag"><input name="tag" placeholder="Nueva etiqueta"><button class="btn small" type="submit">Añadir</button></form>`);
-
   html += block('Copia de seguridad', `
-    <p class="hint">Si estás conectado, se guarda sola en tu Google Drive (carpeta oculta de la app) como mucho cada hora.
+    <p class="hint">Si estás conectado, se guarda sola en tu Google Drive (carpeta oculta de la app) cada vez que cambias algo. Si reinstalas la app, al conectar Google te ofrecerá recuperarla.
     ${state.lastBackup ? `Última: ${new Date(state.lastBackup).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}.` : ''}</p>
     <div class="row-btns wrap">
       <button type="button" class="btn small" data-act="export">${icon('download')} Exportar archivo</button>
@@ -708,7 +596,6 @@ acts['google-out'] = async () => {
   if (!await confirmBox('¿Desconectar Google? Tus datos se quedan en el móvil y los eventos ya creados siguen en Calendar.', { ok: 'Desconectar' })) return;
   disconnect();
 };
-acts['tag-del'] = (el) => update((s) => { s.gym.tags.splice(Number(el.dataset.i), 1); }, { dataChanged: false });
 acts['export'] = () => {
   const blob = new Blob([JSON.stringify(backupPayload(), null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -749,7 +636,6 @@ document.addEventListener('change', async (e) => {
     'term-end': () => update((s) => { s.settings.termEnd = v; }),
     'gmail-label': () => update((s) => { s.settings.gmailLabel = v || 'Uni'; s.mail.items = []; s.mail.fetchedAt = 0; }, { dataChanged: false }),
     'auto-sync': () => update((s) => { s.settings.autoSync = el.checked; }, { dataChanged: false }),
-    'gym-time': () => update((s) => { s.gym.time = v; }),
     'cal-show': () => update((s) => {
       const set = new Set(s.settings.hiddenCalendars);
       if (el.checked) set.delete(el.dataset.id); else set.add(el.dataset.id);
@@ -770,12 +656,4 @@ document.addEventListener('change', async (e) => {
     },
   };
   await map[k]?.();
-});
-
-document.addEventListener('submit', (e) => {
-  const f = e.target.closest('form[data-inline="tag"]');
-  if (!f) return;
-  e.preventDefault();
-  const t = f.tag.value.trim();
-  if (t) update((s) => { if (!s.gym.tags.includes(t)) s.gym.tags.push(t); }, { dataChanged: false });
 });

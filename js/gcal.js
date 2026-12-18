@@ -1,23 +1,21 @@
 // Sincronización con Google Calendar.
 //
-// La app tiene 3 calendarios propios en tu cuenta: "Organizador · Uni",
-// "Organizador · Tareas" y "Organizador · Gym". Cada evento que crea lleva
+// La app tiene 2 calendarios propios en tu cuenta: "Organizador · Uni"
+// y "Organizador · Tareas". Cada evento que crea lleva
 // una etiqueta interna (orgKey). En cada sincronización se compara lo que hay en
 // la app con lo que hay en Google y solo se cambia lo necesario. Así no se
 // duplican eventos aunque se pierda conexión o reinstales la app.
 
-import { state, update, subjectById, GCOLORS, colorIdOf, EXAM_COLOR, DELIV_PENDING_COLOR, DELIV_DONE_COLOR, GYM_COLOR } from './store.js';
+import { state, update, subjectById, GCOLORS, colorIdOf, EXAM_COLOR, DELIV_PENDING_COLOR, DELIV_DONE_COLOR } from './store.js';
 import { api, loadUserEmail, AuthError } from './google.js';
 import {
   todayISO, addDays, firstWeekdayOnOrAfter, localDateTime, timeZone, addMinutesHM,
   monthKey, toISO, weekday,
 } from './dates.js';
-import { gymGoal } from './gym.js';
 
 export const CAL_NAMES = {
   uni: 'Organizador · Uni',
   tasks: 'Organizador · Tareas',
-  gym: 'Organizador · Gym',
 };
 
 const BASE = 'https://www.googleapis.com/calendar/v3';
@@ -67,7 +65,7 @@ function untilUTC(iso) {
   return iso.replace(/-/g, '') + 'T235959Z';
 }
 
-// Devuelve { clave: { cal: 'uni'|'tasks'|'gym', body } } con todo lo que debería existir en Google.
+// Devuelve { clave: { cal: 'uni'|'tasks', body } } con todo lo que debería existir en Google.
 export function buildDesired(s = state) {
   const out = {};
   const put = (key, cal, body) => { out[key] = { cal, body }; };
@@ -151,40 +149,6 @@ export function buildDesired(s = state) {
     }
   }
 
-  // Gimnasio: días planificados (sin avisos)
-  const g = s.gym;
-  if (g.days.length) {
-    const days = g.days.slice().sort();
-    let anchor = g.planSince || todayISO();
-    for (let i = 0; i < 7 && !days.includes(weekday(anchor)); i++) anchor = addDays(anchor, 1);
-    const rule = `RRULE:FREQ=WEEKLY;BYDAY=${days.map((d) => RRULE_DAYS[d - 1]).join(',')}`;
-    const body = g.time
-      ? { summary: 'Gym', ...timedFor(anchor, g.time, 120) }
-      : { summary: 'Gym', ...allDay(anchor), transparency: 'transparent' };
-    put('gym:plan', 'gym', { ...body, colorId: String(GYM_COLOR), recurrence: [rule], reminders: reminders([]) });
-  }
-  for (const [date, tag] of Object.entries(g.attended)) {
-    put(`gymatt:${date}`, 'gym', {
-      summary: `✓ Gym${tag ? ' · ' + tag : ''}`,
-      colorId: String(GYM_COLOR),
-      ...allDay(date),
-      reminders: reminders([]),
-      transparency: 'transparent',
-    });
-  }
-  // Objetivo del mes (lo lee el widget)
-  const mk = monthKey(todayISO());
-  const goal = gymGoal(s, mk);
-  if (goal > 0) {
-    put(`gymgoal:${mk}`, 'gym', {
-      summary: `🎯 Objetivo gym: ${goal}`,
-      colorId: String(GYM_COLOR),
-      ...allDay(`${mk}-01`),
-      reminders: reminders([]),
-      transparency: 'transparent',
-    });
-  }
-
   for (const v of Object.values(out)) v.hash = hash(JSON.stringify(v.body));
   return out;
 }
@@ -203,12 +167,13 @@ async function listAll(url) {
   return items;
 }
 
-const OLD_NAMES = { gym: ['Organizador · Gimnasio'] };
+const OLD_NAMES = {};
 
 // Busca o crea los 3 calendarios. Devuelve sus ids y cuáles son nuevos.
 async function ensureCalendars() {
   const list = await listAll(`${BASE}/users/me/calendarList?maxResults=250`);
-  const ids = { ...state.settings.calendars };
+  // Solo los calendarios que usa la app ahora (Uni y Tareas)
+  const ids = Object.fromEntries(Object.keys(CAL_NAMES).map((k) => [k, state.settings.calendars[k] || '']));
   const fresh = new Set();
   for (const [key, name] of Object.entries(CAL_NAMES)) {
     let entry = ids[key] && list.find((c) => c.id === ids[key]);
@@ -222,12 +187,6 @@ async function ensureCalendars() {
     ids[key] = entry.id;
     if (entry.summary !== name) {
       await api(`${BASE}/calendars/${encodeURIComponent(entry.id)}`, { method: 'PATCH', json: { summary: name } });
-    }
-    // El calendario del gimnasio, en verde
-    if (key === 'gym' && (entry.backgroundColor || '').toLowerCase() !== GCOLORS[GYM_COLOR].hex) {
-      await api(`${BASE}/users/me/calendarList/${encodeURIComponent(entry.id)}?colorRgbFormat=true`, {
-        method: 'PATCH', json: { backgroundColor: GCOLORS[GYM_COLOR].hex, foregroundColor: '#ffffff' },
-      }).catch((e) => console.warn('color calendario', e));
     }
   }
   update((s) => {
@@ -292,11 +251,6 @@ function pullEvent(s, key, ev) {
     slot.start = st.time;
     slot.end = en.time || slot.end;
     slot.room = ev.location || '';
-  } else if (kind === 'gym' && a === 'plan') {
-    s.gym.time = st.allDay ? '' : st.time;
-    const rule = (ev.recurrence || []).find((r) => r.startsWith('RRULE')) || '';
-    const m = rule.match(/BYDAY=([A-Z,]+)/);
-    if (m) s.gym.days = m[1].split(',').map((d) => RRULE_TO_DAY[d]).filter(Boolean).sort();
   }
 }
 
@@ -309,8 +263,7 @@ function pullDelete(s, key) {
   else if (kind === 'class') {
     const subj = s.subjects.find((i) => i.id === a);
     if (subj) subj.schedule = subj.schedule.filter((i) => i.id !== b);
-  } else if (kind === 'gym' && a === 'plan') s.gym.days = [];
-  else if (kind === 'gymatt') delete s.gym.attended[key.slice('gymatt:'.length)];
+  }
 }
 
 // ---------- Sincronización en los dos sentidos ----------
@@ -337,7 +290,7 @@ export async function syncCalendar() {
   }
 
   // 2. Cambios hechos en Google -> a la app
-  const recs = state.sync || {};
+  const recs = Object.fromEntries(Object.entries(state.sync || {}).filter(([, r]) => ids[r.c]));
   const pulled = new Set();
   let deleted = [];
   for (const [key, rec] of Object.entries(recs)) {
@@ -368,7 +321,7 @@ export async function syncCalendar() {
     }
   }
 
-  const before = JSON.stringify([state.exams, state.deliveries, state.tasks, state.subjects, state.gym]);
+  const before = JSON.stringify([state.exams, state.deliveries, state.tasks, state.subjects]);
   update((s) => {
     for (const key of pulled) pullEvent(s, key, masters[key][0]);
     for (const key of deleted) pullDelete(s, key);
@@ -380,7 +333,7 @@ export async function syncCalendar() {
     }
     for (const key of deleted) delete s.sync[key];
   }, { dataChanged: false });
-  const pulledSomething = before !== JSON.stringify([state.exams, state.deliveries, state.tasks, state.subjects, state.gym]);
+  const pulledSomething = before !== JSON.stringify([state.exams, state.deliveries, state.tasks, state.subjects]);
 
   // 3. La app -> Google (solo lo que cambió)
   const desired = buildDesired();
@@ -410,15 +363,18 @@ export async function syncCalendar() {
       newRecs[key] = { e: keep.etag, h: d.hash, c: d.cal };
     }
   }
+  // Seguridad: si la app no tiene nada que poner pero Google sí tiene eventos suyos,
+  // no se borra nada (evita vaciar Calendar si la app se reinstaló)
+  const appEmpty = !Object.keys(desired).length;
   for (const [key, ex] of Object.entries(masters)) {
-    if (desired[key]) continue;
+    if (desired[key] || appEmpty) continue;
     for (const e of ex) ops.push(() => api(evUrl(e.cal, e.id), { method: 'DELETE' }).catch(ignore404));
   }
 
   const errors = await runPool(ops);
   // Guarda lo sincronizado (aunque algo fallara, lo que sí se hizo queda apuntado)
   update((s) => {
-    for (const [k, r] of Object.entries(s.sync)) if (desired[k] && !newRecs[k]) newRecs[k] = r;
+    for (const [k, r] of Object.entries(recs)) if (desired[k] && !newRecs[k]) newRecs[k] = r;
     s.sync = newRecs;
   }, { dataChanged: false });
   if (errors.length) {

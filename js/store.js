@@ -55,7 +55,7 @@ export function defaultState() {
       termStart: '',
       termEnd: '',
       gmailLabel: 'Uni',
-      calendars: { uni: '', tasks: '', gym: '' },
+      calendars: { uni: '', tasks: '' },
       hiddenCalendars: [],
       autoSync: true,
     },
@@ -72,7 +72,7 @@ export function defaultState() {
       off: {}, // { "2026-01-10": true }
       tags: DEFAULT_TAGS.slice(),
     },
-    mail: { items: [], seen: {}, fetchedAt: 0, labelId: '' },
+    mail: { items: [], seen: {}, hidden: {}, fetchedAt: 0, labelId: '' },
     gcache: { events: [], fetchedAt: 0, calendars: [] },
     sync: {}, // clave -> { cal, id, hash }
     lastSync: 0,

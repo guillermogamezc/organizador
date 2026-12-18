@@ -104,8 +104,8 @@ export function parseGrade(v) {
 
 // ---------- Deslizar filas (tareas) ----------
 // Deslizar a la derecha = completar, a la izquierda = borrar
-export function enableSwipe(root, { right, left }) {
-  root.querySelectorAll('.swipe').forEach((row) => {
+export function enableSwipe(root, { right, left }, selector = '.swipe') {
+  root.querySelectorAll(selector).forEach((row) => {
     let x0 = 0; let y0 = 0; let dx = 0; let active = false; let locked = null;
     const inner = row.querySelector('.swipe-inner');
     row.addEventListener('touchstart', (e) => {
@@ -139,7 +139,7 @@ export function enableSwipe(root, { right, left }) {
 }
 
 // ---------- Hora en dos casillas (hh : mm) ----------
-// attr: 'name="time"' o 'data-f="start"' o 'data-change="gym-time"' para el campo oculto que guarda "HH:MM"
+// attr: 'name="time"' o 'data-f="start"' para el campo oculto que guarda "HH:MM"
 export function timeField(attr, value = '', { label = 'Hora' } = {}) {
   const [h, m] = value ? value.split(':') : ['', ''];
   return `<span class="hm" role="group" aria-label="${esc(label)}">

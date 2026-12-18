@@ -374,3 +374,4 @@ input[type=date], input[type=time] { min-width: 0; }
 .row.item.is-done .row-title { color: var(--text); }
 .row-title .dot { vertical-align: 1px; }
 .hm input.hh, .hm input.mm { color: var(--text); }
+.row.mail.unseen .row-top { padding-right: 14px; }
