@@ -1,7 +1,7 @@
 // Pantallas de la app.
 
-import { state, update, subjectById, uid } from './store.js';
-import { acts, esc, icon, openSheet, closeSheet, toast, confirmBox, parseGrade, enableSwipe } from './ui.js';
+import { state, update, subjectById, GCOLORS, EXAM_COLOR, DELIV_PENDING_COLOR, DELIV_DONE_COLOR } from './store.js';
+import { acts, esc, icon, openSheet, closeSheet, toast, confirmBox, parseGrade, enableSwipe, timeField } from './ui.js';
 import {
   todayISO, addDays, weekday, formatLong, formatRelative, formatRelativeDay, formatShort, nowHM,
   monthKey, monthName, addMonths, monthDays, DIAS_CORTOS, DIAS, cap,
@@ -60,10 +60,12 @@ function taskRow(t, { showDate = true } = {}) {
 function itemRow(it, kind, ref = todayISO()) {
   const isEx = kind === 'exam';
   const s = subjectById(it.subjectId);
-  const title = isEx ? `Examen · ${esc(s?.name || '')}` : `${esc(s?.name || '')}${it.name ? ' · ' + esc(it.name) : ''}`;
+  const dot = `<span class="dot" style="--c:${s?.color || 'var(--muted)'}"></span> `;
+  const title = dot + (isEx ? `Examen · ${esc(s?.name || '')}` : `${esc(s?.name || '')}${it.name ? ' · ' + esc(it.name) : ''}`);
   const late = !isEx && it.status !== 'done' && it.date < ref;
   const when = `${late ? 'Atrasada · ' : ''}${isEx ? '' : 'Entrega · '}${formatRelative(it.date, it.time || (isEx ? '' : '23:59'), ref)}`;
-  return `<div class="row item ${isEx ? 'exam' : 'deliv'}" style="--c:${s?.color || 'var(--muted)'}">
+  const color = isEx ? GCOLORS[EXAM_COLOR].hex : GCOLORS[it.status === 'done' ? DELIV_DONE_COLOR : DELIV_PENDING_COLOR].hex;
+  return `<div class="row item ${isEx ? 'exam' : 'deliv'} ${!isEx && it.status === 'done' ? 'is-done' : ''}" style="--c:${color}">
     <span class="bar"></span>
     <div class="row-main" data-act="${isEx ? 'edit-exam' : 'edit-delivery'}" data-id="${it.id}">
       <div class="row-title">${title}</div>
@@ -87,13 +89,24 @@ acts['sub-toggle'] = (el) => toggleSubtask(el.dataset.task, el.dataset.id);
 
 function classesOn(iso) {
   const { termStart, termEnd } = state.settings;
-  if (termStart && iso < termStart) return [];
-  if (termEnd && iso > termEnd) return [];
+  const inTerm = (d) => !(termStart && d < termStart) && !(termEnd && d > termEnd);
   const wd = weekday(iso);
   const out = [];
   for (const s of state.subjects) {
     for (const slot of s.schedule || []) {
-      if (Number(slot.day) === wd) out.push({ kind: 'class', title: s.name, time: slot.start, endTime: slot.end, location: slot.room, color: s.color });
+      const ex = slot.exceptions || {};
+      // Clase normal de ese día (si no se cambió en Google Calendar)
+      if (Number(slot.day) === wd && inTerm(iso)) {
+        const e = ex[iso];
+        if (!e) out.push({ kind: 'class', title: s.name, time: slot.start, endTime: slot.end, location: slot.room, color: s.color });
+        else if (!e.cancelled && e.date === iso) out.push({ kind: 'class', title: s.name, time: e.start, endTime: e.end, location: e.room ?? slot.room, color: s.color, changed: true });
+      }
+      // Clases movidas a este día desde otro
+      for (const [orig, e] of Object.entries(ex)) {
+        if (orig !== iso && !e.cancelled && e.date === iso) {
+          out.push({ kind: 'class', title: s.name, time: e.start, endTime: e.end, location: e.room ?? slot.room, color: s.color, changed: true });
+        }
+      }
     }
   }
   return out;
@@ -156,7 +169,7 @@ export function renderHoy() {
     html += block('Clases y eventos', agenda.map((a, i) => `<div class="row agenda ${i === nextIdx ? 'next' : ''}" style="--c:${a.color || 'var(--muted)'}">
       <span class="bar"></span>
       <div class="time">${a.allDay ? 'Todo el día' : esc(a.time)}${a.endTime ? `<small>${esc(a.endTime)}</small>` : ''}</div>
-      <div class="row-main"><div class="row-title">${esc(a.title)}</div>
+      <div class="row-main"><div class="row-title">${esc(a.title)}${a.changed ? ' <small class="muted">(cambiada)</small>' : ''}</div>
       ${a.location ? `<div class="row-meta">${esc(a.location)}</div>` : ''}</div>
       ${i === nextIdx ? `<span class="badge">${a.time <= now ? 'Ahora' : 'Siguiente'}</span>` : ''}
     </div>`).join(''));
@@ -334,11 +347,13 @@ function renderSubject(s) {
   // Nota
   let gradeHtml = `<p class="grade-msg ${g.status}">${esc(gradeSummaryText(g))}</p>`;
   if (g.parts.length) {
-    gradeHtml += `<div class="parts">${g.parts.map((p) => `<div class="part">
-      <span>${esc(p.name)} <small>${fmt(p.weight)} %${p.minGrade != null ? ` · mín. ${fmt(p.minGrade)}` : ''}</small></span>
+    const line = (p, cls = '') => `<div class="part ${cls}">
+      <span>${esc(p.name)} <small>${fmt(cls ? p.localWeight : p.weight)} %${p.minGrade != null ? ` · mín. ${fmt(p.minGrade)}` : ''}</small></span>
       <b class="${p.grade != null && p.minGrade != null && p.grade < p.minGrade ? 'bad' : ''}">${p.grade != null ? fmt(p.grade) : '–'}${p.pending && p.grade != null ? '<small>*</small>' : ''}</b>
-    </div>`).join('')}</div>`;
-    if (g.gradedWeight) gradeHtml += `<p class="hint">Puntos conseguidos: <b>${fmt(g.points)}</b> de ${fmt(g.gradedWeight / 10)} evaluados.${g.parts.some((p) => p.pending && p.grade != null) ? ' * Parte con notas pendientes.' : ''}</p>`;
+    </div>`;
+    gradeHtml += `<div class="parts">${g.parts.map((p) => line(p) + p.subs.map((sb) => line(sb, 'sub')).join('') +
+      (p.subs.length && Math.abs(p.subsSum - 100) > 0.01 ? `<p class="hint warn">Las subpartes de ${esc(p.name)} suman ${fmt(p.subsSum)} %.</p>` : '')).join('')}</div>`;
+    if (g.gradedWeight) gradeHtml += `<p class="hint">Puntos conseguidos: <b>${fmt(g.points)}</b> de ${fmt(g.gradedWeight / 10)} evaluados.${g.leaves.some((l) => l.pending && l.grade != null) ? ' * Con notas pendientes.' : ''}</p>`;
     if (!g.weightOk) gradeHtml += `<p class="hint warn">La ponderación suma ${fmt(g.totalWeight)} % (debería ser 100 %).</p>`;
   } else {
     gradeHtml += `<button type="button" class="btn small" data-act="edit-subject" data-id="${s.id}">Añadir ponderación</button>`;
@@ -492,7 +507,7 @@ export function renderGym() {
   // Plan
   html += block('Mis días', `<div class="chips days">${DIAS_CORTOS.map((d, i) =>
     `<button type="button" class="chip ${state.gym.days.includes(i + 1) ? 'on' : ''}" data-act="gym-day-plan" data-d="${i + 1}">${d}</button>`).join('')}</div>
-    <label class="field inline"><span>Hora habitual (opcional)</span><input type="time" value="${esc(state.gym.time)}" data-change="gym-time"></label>`);
+    <div class="field inline"><span>Hora habitual (opcional · entrenos de 2 h)</span>${timeField('data-change="gym-time"', state.gym.time)}</div>`);
 
   // Historial
   const hist = historyMonths(state);

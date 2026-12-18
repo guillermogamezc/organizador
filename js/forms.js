@@ -1,7 +1,8 @@
 // Formularios: asignatura, examen, entrega y tarea.
 
-import { state, update, uid, subjectById, PALETTE } from './store.js';
-import { acts, esc, openSheet, closeSheet, toast, confirmBox, formData, parseGrade, topSheet, icon } from './ui.js';
+import { state, update, uid, subjectById, PALETTE, GCOLORS, colorIdOf } from './store.js';
+import { leavesOf } from './grades.js';
+import { acts, esc, openSheet, closeSheet, toast, confirmBox, formData, parseGrade, topSheet, icon, timeField } from './ui.js';
 import { DIAS, DIAS_CORTOS, todayISO, formatShort } from './dates.js';
 
 const activeSubjects = () => state.subjects.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -14,10 +15,11 @@ function subjectOptions(selected, { allowNone = false } = {}) {
 
 function componentOptions(subjectId, selected) {
   const s = subjectById(subjectId);
-  const comps = s?.components || [];
-  if (!comps.length) return '<option value="">Sin ponderación</option>';
-  return '<option value="">Sin asignar</option>' + comps.map((c) =>
-    `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${esc(c.name)} (${esc(c.weight)} %)</option>`).join('');
+  const leaves = s ? leavesOf(s) : [];
+  if (!leaves.length) return '<option value="">Sin ponderación</option>';
+  const pct = (n) => Math.round(n * 100) / 100;
+  return '<option value="">Sin asignar</option>' + leaves.map((l) =>
+    `<option value="${l.id}" ${l.id === selected ? 'selected' : ''}>${esc(l.fullName)} (${pct(l.weight)} % del total)</option>`).join('');
 }
 
 function header(title, { del = '' } = {}) {
@@ -47,24 +49,47 @@ document.addEventListener('change', (e) => {
 function scheduleRow(slot = {}) {
   return `<div class="dyn-row slot" data-row="slot">
     <input type="hidden" data-f="id" value="${esc(slot.id || uid())}">
+    <input type="hidden" data-f="exceptions" value="${esc(JSON.stringify(slot.exceptions || {}))}">
     <select data-f="day" aria-label="Día">${DIAS.slice(0, 6).map((d, i) =>
       `<option value="${i + 1}" ${Number(slot.day) === i + 1 ? 'selected' : ''}>${d.slice(0, 3)}</option>`).join('')}</select>
-    <input type="time" data-f="start" value="${esc(slot.start || '09:00')}" aria-label="Inicio">
-    <input type="time" data-f="end" value="${esc(slot.end || '11:00')}" aria-label="Fin">
+    ${timeField('data-f="start"', slot.start || '09:00', { label: 'Inicio' })}
+    ${timeField('data-f="end"', slot.end || '11:00', { label: 'Fin' })}
     <input type="text" data-f="room" value="${esc(slot.room || '')}" placeholder="Aula" aria-label="Aula">
     <button type="button" class="icon-btn" data-act="row-del" aria-label="Quitar">${icon('x')}</button>
   </div>`;
 }
 
-function componentRow(c = {}) {
-  return `<div class="dyn-row" data-row="comp">
-    <input type="hidden" data-f="id" value="${esc(c.id || uid())}">
-    <input type="text" data-f="name" value="${esc(c.name || '')}" placeholder="Parte (ej. Examen final)" aria-label="Parte" class="grow">
-    <input type="number" inputmode="decimal" data-f="weight" value="${esc(c.weight ?? '')}" placeholder="%" aria-label="Peso %" class="num">
-    <input type="number" inputmode="decimal" step="0.1" data-f="minGrade" value="${esc(c.minGrade ?? '')}" placeholder="Mín." aria-label="Nota mínima" class="num">
+function subRow(sb = {}) {
+  return `<div class="dyn-row comp-row sub" data-row="subcomp">
+    <input type="hidden" data-f="id" value="${esc(sb.id || uid())}">
+    <input type="text" data-f="name" value="${esc(sb.name || '')}" placeholder="Subparte (ej. Portafolios)" aria-label="Subparte">
+    <input type="text" inputmode="decimal" data-f="weight" value="${esc(sb.weight ?? '')}" placeholder="%" aria-label="Peso dentro de la parte">
+    <input type="text" inputmode="decimal" data-f="minGrade" value="${esc(sb.minGrade ?? '')}" placeholder="mín" aria-label="Nota mínima">
     <button type="button" class="icon-btn" data-act="row-del" aria-label="Quitar">${icon('x')}</button>
   </div>`;
 }
+
+function componentRow(c = {}) {
+  return `<div class="comp-block" data-row="comp">
+    <div class="dyn-row comp-row">
+      <input type="hidden" data-f="id" value="${esc(c.id || uid())}">
+      <input type="text" data-f="name" value="${esc(c.name || '')}" placeholder="Parte (ej. Teoría)" aria-label="Parte">
+      <input type="text" inputmode="decimal" data-f="weight" value="${esc(c.weight ?? '')}" placeholder="%" aria-label="Peso %">
+      <input type="text" inputmode="decimal" data-f="minGrade" value="${esc(c.minGrade ?? '')}" placeholder="mín" aria-label="Nota mínima">
+      <button type="button" class="icon-btn" data-act="comp-del" aria-label="Quitar">${icon('x')}</button>
+    </div>
+    <div class="subs">${(c.subs || []).map(subRow).join('')}</div>
+    <div class="row-between sub-foot"><button type="button" class="link small" data-act="add-subcomp">+ Subparte</button><span class="sub-sum"></span></div>
+  </div>`;
+}
+
+acts['comp-del'] = (el) => { const f = el.closest('form'); el.closest('.comp-block').remove(); updateWeightSum(f); };
+acts['add-subcomp'] = (el) => {
+  const block = el.closest('.comp-block');
+  block.querySelector('.subs').insertAdjacentHTML('beforeend', subRow());
+  block.querySelector('.subs').lastElementChild.querySelector('[data-f="name"]').focus();
+  updateWeightSum(el.closest('form'));
+};
 
 acts['row-del'] = (el) => el.closest('.dyn-row').remove();
 acts['add-slot'] = (el) => el.closest('fieldset').querySelector('.dyn-list').insertAdjacentHTML('beforeend', scheduleRow());
@@ -76,10 +101,18 @@ acts['add-comp'] = (el) => {
 function updateWeightSum(form) {
   const out = form.querySelector('.weight-sum');
   if (!out) return;
-  const sum = [...form.querySelectorAll('[data-row="comp"] [data-f="weight"]')]
-    .reduce((s, i) => s + (Number(i.value.replace(',', '.')) || 0), 0);
+  const n = (i) => Number(String(i.value).replace(',', '.')) || 0;
+  const sum = [...form.querySelectorAll('[data-row="comp"] > .comp-row [data-f="weight"]')].reduce((s, i) => s + n(i), 0);
   out.textContent = `Total: ${sum} %`;
   out.classList.toggle('warn', Math.abs(sum - 100) > 0.01 && sum > 0);
+  form.querySelectorAll('.comp-block').forEach((b) => {
+    const subs = [...b.querySelectorAll('[data-row="subcomp"] [data-f="weight"]')];
+    const el = b.querySelector('.sub-sum');
+    if (!subs.length) { el.textContent = ''; return; }
+    const ss = subs.reduce((s, i) => s + n(i), 0);
+    el.textContent = `Subpartes: ${ss} %`;
+    el.classList.toggle('warn', Math.abs(ss - 100) > 0.01);
+  });
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches('[data-row="comp"] [data-f="weight"]')) updateWeightSum(e.target.closest('form'));
@@ -101,7 +134,8 @@ export function subjectForm(id) {
     ${header(s ? 'Editar asignatura' : 'Nueva asignatura')}
     <label class="field"><span>Nombre</span><input name="name" required value="${esc(s?.name || '')}" ${s ? '' : 'autofocus'}></label>
     <div class="field"><span>Color</span><div class="swatches">${PALETTE.map((c) =>
-      `<label class="sw" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><i></i></label>`).join('')}</div></div>
+      `<label class="sw" style="--c:${c}" title="${GCOLORS[colorIdOf(c)].name}"><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><i></i></label>`).join('')}</div>
+      <p class="hint">Son los colores de Google Calendar. Flamingo se reserva para los exámenes.</p></div>
     <label class="field"><span>Profesor/a</span><input name="professor" value="${esc(s?.professor || '')}"></label>
     <label class="field"><span>Correo del profesor/a</span><input name="email" type="email" inputmode="email" autocapitalize="off" value="${esc(s?.email || '')}"></label>
     <label class="field"><span>Cuatrimestre</span><input name="term" placeholder="Ej. 2º curso · C2" value="${esc(s?.term || '')}"></label>
@@ -110,7 +144,7 @@ export function subjectForm(id) {
       <button type="button" class="btn small" data-act="add-slot">${icon('plus')} Añadir clase</button>
     </fieldset>
     <fieldset><legend>Ponderación</legend>
-      <p class="hint">Partes de la nota con su peso. "Mín." es la nota mínima para hacer media (opcional).</p>
+      <p class="hint">Partes de la nota con su % sobre el total. Cada parte puede tener subpartes con su % dentro de la parte (deben sumar 100). "mín" es la nota mínima para hacer media (opcional).</p>
       <div class="dyn-list">${(s?.components || []).map(componentRow).join('')}</div>
       <div class="row-between"><button type="button" class="btn small" data-act="add-comp">${icon('plus')} Añadir parte</button>
       <span class="weight-sum"></span></div>
@@ -124,19 +158,31 @@ export function saveSubject(form) {
   const d = formData(form);
   if (!d.name) { toast('Pon un nombre.'); return; }
   const id = form.dataset.id;
-  const schedule = readRows(form, 'slot').map((r) => ({ ...r, day: Number(r.day) }));
-  const components = readRows(form, 'comp').filter((r) => r.name || r.weight).map((r) => ({
-    id: r.id,
-    name: r.name || 'Parte',
-    weight: Number(String(r.weight).replace(',', '.')) || 0,
-    minGrade: r.minGrade === '' ? null : parseGrade(r.minGrade),
-  }));
+  const schedule = readRows(form, 'slot').map((r) => {
+    let exceptions = {};
+    try { exceptions = JSON.parse(r.exceptions || '{}'); } catch { /* nada */ }
+    return { ...r, day: Number(r.day), exceptions };
+  });
+  const readOne = (row) => {
+    const o = {};
+    row.querySelectorAll(':scope > [data-f]').forEach((i) => { o[i.dataset.f] = i.value.trim(); });
+    return {
+      id: o.id,
+      name: o.name || 'Parte',
+      weight: Number(String(o.weight).replace(',', '.')) || 0,
+      minGrade: o.minGrade === '' ? null : parseGrade(o.minGrade),
+    };
+  };
+  const components = [...form.querySelectorAll('[data-row="comp"]')].map((block) => ({
+    ...readOne(block.querySelector('.comp-row')),
+    subs: [...block.querySelectorAll('[data-row="subcomp"]')].map(readOne).filter((x) => x.name !== 'Parte' || x.weight),
+  })).filter((c) => c.name !== 'Parte' || c.weight || c.subs.length);
   update((s) => {
     const data = { name: d.name, color: d.color, professor: d.professor, email: d.email.toLowerCase(), term: d.term, schedule, components };
     if (id) Object.assign(s.subjects.find((x) => x.id === id), data);
     else s.subjects.push({ id: uid(), ...data });
     // Si se quitó una parte, los exámenes/entregas que la usaban quedan sin asignar
-    const valid = new Set(components.map((c) => c.id));
+    const valid = new Set(components.flatMap((c) => (c.subs.length ? c.subs.map((x) => x.id) : [c.id])));
     const sid = id;
     if (sid) for (const it of [...s.exams, ...s.deliveries]) {
       if (it.subjectId === sid && it.componentId && !valid.has(it.componentId)) it.componentId = '';
@@ -172,7 +218,12 @@ function dateChips(dates) {
 acts['apply-date'] = (el) => {
   const form = el.closest('form');
   form.querySelector('[name="date"]').value = el.dataset.date;
-  if (el.dataset.time && form.querySelector('[name="time"]')) form.querySelector('[name="time"]').value = el.dataset.time;
+  const tf = form.querySelector('[name="time"]');
+  if (el.dataset.time && tf) {
+    tf.value = el.dataset.time;
+    const box = tf.closest('.hm');
+    if (box) { const [h, m] = el.dataset.time.split(':'); box.querySelector('.hh').value = h; box.querySelector('.mm').value = m; }
+  }
   form.querySelectorAll('.chip.on').forEach((c) => c.classList.remove('on'));
   el.classList.add('on');
 };
@@ -187,7 +238,7 @@ export function examForm(id, prefill = {}) {
     ${dateChips(prefill.dates)}
     <div class="two">
       <label class="field"><span>Fecha</span><input type="date" name="date" required value="${esc(e.date || '')}"></label>
-      <label class="field"><span>Hora</span><input type="time" name="time" value="${esc(e.time || '')}"></label>
+      <div class="field"><span>Hora</span>${timeField('name="time"', e.time || '')}</div>
     </div>
     <label class="field"><span>Parte de la nota</span><select name="componentId">${componentOptions(sid, e.componentId)}</select></label>
     <label class="field"><span>Qué entra (opcional)</span><textarea name="description" rows="2">${esc(e.description || '')}</textarea></label>
@@ -238,7 +289,7 @@ export function deliveryForm(id, prefill = {}) {
     ${dateChips(prefill.dates)}
     <div class="two">
       <label class="field"><span>Fecha límite</span><input type="date" name="date" required value="${esc(d.date || '')}"></label>
-      <label class="field"><span>Hora límite</span><input type="time" name="time" value="${esc(d.time || '23:59')}"></label>
+      <div class="field"><span>Hora límite</span>${timeField('name="time"', d.time || '23:59')}</div>
     </div>
     <div class="field"><span>Estado</span><div class="seg">${STATUS.map(([k, label]) =>
       `<label><input type="radio" name="status" value="${k}" ${d.status === k ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></div>
@@ -309,7 +360,7 @@ export function taskForm(id, prefill = {}) {
     ${dateChips(prefill.dates)}
     <div class="two">
       <label class="field"><span>Fecha</span><input type="date" name="date" value="${esc(t.date || '')}"></label>
-      <label class="field"><span>Hora (con aviso)</span><input type="time" name="time" value="${esc(t.time || '')}"></label>
+      <div class="field"><span>Hora (con aviso)</span>${timeField('name="time"', t.time || '')}</div>
     </div>
     <div class="field"><span>Prioridad</span><div class="seg">${PRIOS.map(([k, label]) =>
       `<label><input type="radio" name="priority" value="${k}" ${Number(t.priority) === k ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></div>
@@ -379,6 +430,7 @@ document.addEventListener('submit', (e) => {
   const form = e.target.closest('form[data-form]');
   if (!form) return;
   e.preventDefault();
+  if (form.querySelector('.hm.bad')) { toast('Revisa la hora: horas 0-23 y minutos 0-59.'); return; }
   ({ subject: saveSubject, exam: saveExam, delivery: saveDelivery, task: saveTask })[form.dataset.form]?.(form);
 });
 

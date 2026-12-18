@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el móvil para que abra sin conexión.
 // Al publicar una versión nueva, cambia VERSION para que se actualice.
-const VERSION = 'org-1.0.0';
+const VERSION = 'org-1.1.0';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/ui.js', './js/dates.js', './js/grades.js', './js/forms.js',

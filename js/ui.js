@@ -137,3 +137,56 @@ export function enableSwipe(root, { right, left }) {
     });
   });
 }
+
+// ---------- Hora en dos casillas (hh : mm) ----------
+// attr: 'name="time"' o 'data-f="start"' o 'data-change="gym-time"' para el campo oculto que guarda "HH:MM"
+export function timeField(attr, value = '', { label = 'Hora' } = {}) {
+  const [h, m] = value ? value.split(':') : ['', ''];
+  return `<span class="hm" role="group" aria-label="${esc(label)}">
+    <input class="hh" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="hh" value="${esc(h)}" aria-label="Horas">
+    <b>:</b>
+    <input class="mm" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="mm" value="${esc(m)}" aria-label="Minutos">
+    <input type="hidden" ${attr} value="${esc(value)}">
+  </span>`;
+}
+
+function syncHM(box, { fire = false } = {}) {
+  const hh = box.querySelector('.hh');
+  const mm = box.querySelector('.mm');
+  const hidden = box.querySelector('input[type=hidden]');
+  let h = hh.value.replace(/\D/g, '');
+  let m = mm.value.replace(/\D/g, '');
+  let v = '';
+  let bad = false;
+  if (h !== '' || m !== '') {
+    if (h === '') h = '0';
+    if (m === '') m = '0';
+    const hn = Number(h); const mn = Number(m);
+    bad = hn > 23 || mn > 59;
+    if (!bad) v = `${String(hn).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+  }
+  box.classList.toggle('bad', bad);
+  const changed = hidden.value !== v;
+  if (!bad) hidden.value = v;
+  if (fire && changed && !bad) hidden.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+document.addEventListener('input', (e) => {
+  const box = e.target.closest('.hm');
+  if (!box) return;
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 2);
+  if (e.target.classList.contains('hh') && e.target.value.length === 2) box.querySelector('.mm').focus();
+  syncHM(box);
+});
+document.addEventListener('focusout', (e) => {
+  const box = e.target.closest?.('.hm');
+  if (!box) return;
+  const t = e.target;
+  if ((t.classList.contains('hh') || t.classList.contains('mm')) && t.value.length === 1) t.value = t.value.padStart(2, '0');
+  if (t.classList.contains('mm') && t.value === '' && box.querySelector('.hh').value !== '') t.value = '00';
+  syncHM(box, { fire: true });
+});
+// Al tocar una casilla de hora, se selecciona lo que hay para escribir encima
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches?.('.hm .hh, .hm .mm')) setTimeout(() => e.target.select(), 0);
+});

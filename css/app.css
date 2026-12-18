@@ -345,3 +345,32 @@ legend { font-weight: 700; font-size: 15px; padding: 0; margin-bottom: 4px; }
 .dyn-row.slot .icon-btn { grid-row: 1; grid-column: 4; }
 .two > * { min-width: 0; }
 input[type=date], input[type=time] { min-width: 0; }
+
+/* v1.1 · hora en dos casillas */
+.hm { display: inline-flex; align-items: center; gap: 4px; }
+.hm input.hh, .hm input.mm { width: 52px; text-align: center; padding: 10px 4px; font-variant-numeric: tabular-nums; }
+.hm b { font-weight: 700; color: var(--muted); }
+.hm.bad input.hh, .hm.bad input.mm { border-color: var(--danger); color: var(--danger); }
+.dyn-row.slot { grid-template-columns: 72px 1fr 1fr 40px; }
+.dyn-row.slot .hm { width: 100%; }
+.dyn-row.slot .hm input { width: 100%; min-width: 0; }
+
+/* v1.1 · ponderación */
+.comp-block { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.comp-row { display: grid !important; grid-template-columns: minmax(0, 1fr) 58px 58px 36px; gap: 6px; align-items: center; }
+.comp-row input { text-align: left; }
+.comp-row input[data-f="weight"], .comp-row input[data-f="minGrade"] { text-align: center; padding: 10px 4px; }
+.comp-row .icon-btn { width: 36px; height: 36px; }
+.subs { display: grid; gap: 6px; margin-top: 6px; }
+.comp-row.sub { padding-left: 14px; position: relative; }
+.comp-row.sub::before { content: '↳'; position: absolute; left: 0; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; }
+.sub-foot { margin-top: 2px; }
+.sub-sum { font-size: 13px; font-weight: 600; color: var(--muted); }
+.sub-sum.warn { color: var(--warn); }
+.part.sub { padding-left: 16px; font-size: 14.5px; border-top-style: dashed; }
+
+/* v1.1 · entregas grises que cambian al completarse */
+.row.item.deliv:not(.is-done) .row-title { color: var(--muted); }
+.row.item.is-done .row-title { color: var(--text); }
+.row-title .dot { vertical-align: 1px; }
+.hm input.hh, .hm input.mm { color: var(--text); }

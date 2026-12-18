@@ -3,11 +3,48 @@
 const DB_NAME = 'organizador';
 const STORE = 'kv';
 const KEY = 'state';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const DEFAULT_TAGS = ['Pecho', 'Espalda', 'Pierna', 'Hombro', 'Brazo', 'Full body', 'Cardio'];
-export const PALETTE = ['#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#0090ff',
-  '#3e63dd', '#8e4ec6', '#d6409f', '#8d8d86', '#a18072', '#29a383'];
+// Colores de Google Calendar (los únicos que admite para eventos).
+// Flamingo está reservado para los exámenes; Grafito para entregas pendientes.
+export const GCOLORS = {
+  1: { name: 'Lavanda', hex: '#7986cb' },
+  2: { name: 'Salvia', hex: '#33b679' },
+  3: { name: 'Uva', hex: '#8e24aa' },
+  4: { name: 'Flamingo', hex: '#e67c73' },
+  5: { name: 'Plátano', hex: '#f6bf26' },
+  6: { name: 'Mandarina', hex: '#f4511e' },
+  7: { name: 'Pavo real', hex: '#039be5' },
+  8: { name: 'Grafito', hex: '#616161' },
+  9: { name: 'Arándano', hex: '#3f51b5' },
+  10: { name: 'Albahaca', hex: '#0b8043' },
+  11: { name: 'Tomate', hex: '#d50000' },
+};
+export const EXAM_COLOR = 4; // Flamingo
+export const DELIV_PENDING_COLOR = 8; // Grafito
+export const DELIV_DONE_COLOR = 2; // Salvia
+export const GYM_COLOR = 10; // Albahaca (verde)
+export const PALETTE = [9, 7, 1, 3, 11, 6, 5, 2, 10, 8].map((id) => GCOLORS[id].hex);
+
+export function colorIdOf(hex) {
+  const e = Object.entries(GCOLORS).find(([, c]) => c.hex.toLowerCase() === String(hex).toLowerCase());
+  return e ? e[0] : '';
+}
+
+// Convierte un color cualquiera al color de Google más parecido (sin Flamingo)
+export function nearestPalette(hex) {
+  if (PALETTE.includes(hex)) return hex;
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) || 0);
+  const a = rgb(hex);
+  let best = PALETTE[0]; let bd = Infinity;
+  for (const p of PALETTE) {
+    const b = rgb(p);
+    const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
 
 export function defaultState() {
   return {
@@ -86,6 +123,14 @@ export function normalize(saved) {
   for (const k of ['subjects', 'archived', 'exams', 'deliveries', 'tasks']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
+  // Versiones antiguas: colores al formato de Google y subpartes vacías
+  for (const subj of out.subjects) {
+    subj.color = nearestPalette(subj.color || PALETTE[0]);
+    subj.schedule = subj.schedule || [];
+    for (const sl of subj.schedule) sl.exceptions = sl.exceptions || {};
+    subj.components = (subj.components || []).map((c) => ({ ...c, subs: c.subs || [] }));
+  }
+  if (!out.sync || typeof out.sync !== 'object') out.sync = {};
   out.schema = SCHEMA_VERSION;
   return out;
 }

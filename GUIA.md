@@ -91,7 +91,7 @@ Si también tienes Google añadido al Calendario del iPhone y te llegan avisos r
 **a) Que el iPhone vea los calendarios de la app**
 
 1. *Ajustes del iPhone → Calendario → Cuentas → Añadir cuenta → Google*. Entra y activa **Calendarios**.
-2. En el ordenador, abre <https://calendar.google.com/calendar/syncselect> y marca los tres: **Organizador · Uni**, **Organizador · Tareas** y **Organizador · Gimnasio**. Pulsa **Guardar**.
+2. En el ordenador, abre <https://calendar.google.com/calendar/syncselect> y marca los tres: **Organizador · Uni**, **Organizador · Tareas** y **Organizador · Gym**. Pulsa **Guardar**.
    Sin este paso, el iPhone solo ve tu calendario principal.
 
    Esos calendarios aparecen después de la primera sincronización de la app.

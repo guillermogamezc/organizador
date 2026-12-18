@@ -5,7 +5,7 @@
 const CAL = {
   uni: 'Organizador · Uni',
   tasks: 'Organizador · Tareas',
-  gym: 'Organizador · Gimnasio',
+  gym: 'Organizador · Gym',
 };
 
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -29,15 +29,16 @@ const allCals = await Calendar.forEvents();
 const byName = (n) => allCals.find((c) => c.title === n);
 const uni = byName(CAL.uni);
 const tasksCal = byName(CAL.tasks);
-const gymCal = byName(CAL.gym);
+const gymCal = byName(CAL.gym) || byName('Organizador · Gimnasio');
 const isIn = (ev, cal) => cal && ev.calendar.identifier === cal.identifier;
 
 const todayEvents = await CalendarEvent.between(startToday, endToday, allCals);
 
 const clases = todayEvents.filter((e) => isIn(e, uni) && e.title.startsWith('Clase ·'));
 const tareas = todayEvents.filter((e) => isIn(e, tasksCal));
-const gymPlan = todayEvents.some((e) => isIn(e, gymCal) && e.title === 'Gimnasio');
-const gymDone = todayEvents.some((e) => isIn(e, gymCal) && e.title.startsWith('✓ Gimnasio'));
+const isGymDone = (t) => /^✓ (Gym|Gimnasio)/.test(t);
+const gymPlan = todayEvents.some((e) => isIn(e, gymCal) && (e.title === 'Gym' || e.title === 'Gimnasio'));
+const gymDone = todayEvents.some((e) => isIn(e, gymCal) && isGymDone(e.title));
 
 // Progreso del gimnasio en el mes
 async function gymMonth() {
@@ -45,8 +46,8 @@ async function gymMonth() {
   const m0 = new Date(now.getFullYear(), now.getMonth(), 1);
   const m1 = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const evs = await CalendarEvent.between(m0, m1, [gymCal]);
-  const done = evs.filter((e) => e.title.startsWith('✓ Gimnasio')).length;
-  const goalEv = evs.find((e) => e.title.includes('Objetivo gimnasio'));
+  const done = evs.filter((e) => isGymDone(e.title)).length;
+  const goalEv = evs.find((e) => /Objetivo (gym|gimnasio)/i.test(e.title));
   const goal = goalEv ? Number((goalEv.title.match(/(\d+)\s*$/) || [])[1]) || 0 : 0;
   return { done, goal };
 }
@@ -102,7 +103,7 @@ if (!uni && !tasksCal && !gymCal) {
   w.addSpacer(3);
   addLine(w, 'checkmark.circle', plural(tareas.length, 'tarea', 'tareas'));
   w.addSpacer(3);
-  if (gymPlan || gymDone) addLine(w, 'dumbbell', gymDone ? 'gimnasio ✓' : 'gimnasio', gymDone ? C.ok : C.text);
+  if (gymPlan || gymDone) addLine(w, 'dumbbell', gymDone ? 'gym ✓' : 'gym', gymDone ? C.ok : C.text);
   else addLine(w, 'moon.zzz', 'descanso', C.muted);
 } else {
   // ----- Mediano: dos columnas -----
